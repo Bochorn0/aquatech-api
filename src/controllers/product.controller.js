@@ -2540,10 +2540,14 @@ export const getProductLogsReport = async (req, res) => {
       excludeZeros: parsed.excludeZeros,
     };
     const filter = { ...baseFilter, columnFilters: parsed.columnFilters };
-    const rawStats = await ProductLogModel.countReportRows(logDeviceIds, baseFilter);
-    const filteredStats = parsed.mode === 'daily'
-      ? await ProductLogModel.countReportDays(logDeviceIds, filter)
-      : await ProductLogModel.countReportRows(logDeviceIds, filter);
+    const spanFilter = { excludeZeros: parsed.excludeZeros };
+    const [rawStats, filteredStats, spanStats] = await Promise.all([
+      ProductLogModel.countReportRows(logDeviceIds, baseFilter),
+      parsed.mode === 'daily'
+        ? ProductLogModel.countReportDays(logDeviceIds, filter)
+        : ProductLogModel.countReportRows(logDeviceIds, filter),
+      ProductLogModel.countReportRows(logDeviceIds, spanFilter),
+    ]);
     const rawTotal = rawStats.count;
     const total = filteredStats.count;
     const pageCount = Math.max(1, Math.ceil(total / parsed.pageSize));
@@ -2560,8 +2564,8 @@ export const getProductLogsReport = async (req, res) => {
       page_size: parsed.pageSize,
       sort: parsed.sort,
       order: parsed.order,
-      first_record: formatReportBound(filteredStats.firstDate, parsed.mode),
-      last_record: formatReportBound(filteredStats.lastDate, parsed.mode),
+      first_record: formatReportBound(spanStats.firstDate, 'detail'),
+      last_record: formatReportBound(spanStats.lastDate, 'detail'),
     };
 
     if (parsed.countOnly) {
@@ -3301,6 +3305,61 @@ async function handlePressureProduct(product, data) {
   return { success: true, message: 'Datos de presión actualizados', product: refreshed };
 }
 
+function coerceChainNumber(value) {
+  if (value === undefined || value === null || value === '') return undefined;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function coerceChainBool(value) {
+  if (value === true || value === false) return value;
+  if (value === 1 || value === '1' || value === 'true') return true;
+  if (value === 0 || value === '0' || value === 'false') return false;
+  return undefined;
+}
+
+// Cadena de 4 sensores: cada etapa solo pasa la señal si la anterior ya pasó
+// y este sensor está en o por encima de su umbral.
+async function handlePressureChainProduct(product, data) {
+  const allowedCodes = [
+    'presion_1', 'presion_2', 'presion_3', 'presion_4',
+    'umbral_1', 'umbral_2', 'umbral_3', 'umbral_4',
+    'voltage_1', 'voltage_2', 'voltage_3', 'voltage_4',
+    'conectado_1', 'conectado_2', 'conectado_3', 'conectado_4',
+    'listo_1', 'listo_2', 'listo_3', 'listo_4',
+    'etapa_1', 'etapa_2', 'etapa_3', 'etapa_4',
+    'cadena_ok', 'cadena_etapa', 'relay_state',
+  ];
+
+  if (!Array.isArray(product.status)) product.status = [];
+  product.status = product.status.filter((s) => allowedCodes.includes(s.code));
+
+  const updates = [];
+  for (let n = 1; n <= 4; n += 1) {
+    updates.push({ code: `presion_${n}`, value: coerceChainNumber(data[`presion_${n}`]) });
+    updates.push({ code: `umbral_${n}`, value: coerceChainNumber(data[`umbral_${n}`]) });
+    updates.push({ code: `voltage_${n}`, value: coerceChainNumber(data[`voltage_${n}`]) });
+    updates.push({ code: `conectado_${n}`, value: coerceChainBool(data[`conectado_${n}`]) });
+    updates.push({ code: `listo_${n}`, value: coerceChainBool(data[`listo_${n}`]) });
+    updates.push({ code: `etapa_${n}`, value: coerceChainBool(data[`etapa_${n}`]) });
+  }
+  updates.push({ code: 'cadena_ok', value: coerceChainBool(data.cadena_ok) });
+  updates.push({ code: 'cadena_etapa', value: coerceChainNumber(data.cadena_etapa) });
+  updates.push({ code: 'relay_state', value: coerceChainBool(data.relay_state) });
+
+  for (const { code, value } of updates) {
+    if (value === undefined) continue;
+    const existing = product.status.find((s) => s.code === code);
+    if (existing) existing.value = value;
+    else product.status.push({ code, value });
+  }
+
+  await ProductModel.update(product.id, product);
+  const refreshed = await ProductModel.findById(product._id);
+  return { success: true, message: 'Cadena de presión actualizada', product: refreshed };
+}
+
+
 // 🌊 — NIVEL
 async function handleLevelProduct(product, data) {
   devLog('🌊 [Nivel] Procesando actualización...');
@@ -3391,6 +3450,32 @@ export const componentInput = async (req, res) => {
       pulsos_total = null,
       pulsos_intervalo = null,
       source = null,
+      presion_1 = null,
+      presion_2 = null,
+      presion_3 = null,
+      presion_4 = null,
+      umbral_1 = null,
+      umbral_2 = null,
+      umbral_3 = null,
+      umbral_4 = null,
+      voltage_1 = null,
+      voltage_2 = null,
+      voltage_3 = null,
+      voltage_4 = null,
+      conectado_1 = null,
+      conectado_2 = null,
+      conectado_3 = null,
+      conectado_4 = null,
+      listo_1 = null,
+      listo_2 = null,
+      listo_3 = null,
+      listo_4 = null,
+      etapa_1 = null,
+      etapa_2 = null,
+      etapa_3 = null,
+      etapa_4 = null,
+      cadena_ok = null,
+      cadena_etapa = null,
     } = req.body;
 
     if (!productId) {
@@ -3431,6 +3516,32 @@ export const componentInput = async (req, res) => {
       pulsos_total,
       pulsos_intervalo,
       source,
+      presion_1,
+      presion_2,
+      presion_3,
+      presion_4,
+      umbral_1,
+      umbral_2,
+      umbral_3,
+      umbral_4,
+      voltage_1,
+      voltage_2,
+      voltage_3,
+      voltage_4,
+      conectado_1,
+      conectado_2,
+      conectado_3,
+      conectado_4,
+      listo_1,
+      listo_2,
+      listo_3,
+      listo_4,
+      etapa_1,
+      etapa_2,
+      etapa_3,
+      etapa_4,
+      cadena_ok,
+      cadena_etapa,
     };
 
     product.last_time_active = Date.now();
@@ -3449,6 +3560,11 @@ export const componentInput = async (req, res) => {
       case 'Presión':
       case 'Presion':
         result = await handlePressureProduct(product, data);
+        break;
+
+      case 'PressureChain':
+      case 'ValidadorPresion':
+        result = await handlePressureChainProduct(product, data);
         break;
 
       case 'nivel':
