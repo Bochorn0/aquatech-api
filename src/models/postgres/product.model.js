@@ -210,6 +210,27 @@ class ProductModel {
     return result.rows?.length > 0;
   }
 
+  static async mergeStatus(deviceId, readings) {
+    const existing = await this.findByDeviceId(deviceId);
+    if (!existing) return null;
+    const current = Array.isArray(existing.status) ? existing.status : [];
+    const next = current.map((item) => (item && typeof item === 'object' ? { ...item } : item));
+    Object.entries(readings || {}).forEach(([code, value]) => {
+      if (value == null || value === '') return;
+      const numeric = Number(value);
+      if (!Number.isFinite(numeric)) return;
+      const found = next.find((item) => item && item.code === code);
+      if (found) found.value = numeric;
+      else next.push({ code, value: numeric });
+    });
+    const numericId = parseInt(existing._id, 10);
+    await query(
+      `UPDATE products SET status = $1::jsonb, last_time_active = $2, online = true, updatedat = CURRENT_TIMESTAMP WHERE id = $3`,
+      [JSON.stringify(next), Math.floor(Date.now() / 1000), numericId]
+    );
+    return existing;
+  }
+
   static async update(id, data) {
     let numericId = id;
     if (typeof id === 'string' && !/^\d+$/.test(id)) {

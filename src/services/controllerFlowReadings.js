@@ -1,151 +1,103 @@
-import meterPlatformClient from './externalProviders/providers/meterPlatform/meterPlatform.client.js';
-import { normalizeMeterPlatformReading } from './externalProviders/providers/meterPlatform/meterPlatform.mapping.js';
+import { query } from '../config/postgres.config.js';
+import { storeAssignedReadings } from './digitalMeters.js';
 
-const CACHE_MS = 60 * 1000;
 const MAX_RATE_MINUTES = 30;
 
-const samples = new Map();
-const inflight = new Map();
-let volumeCache = { at: 0, map: new Map() };
-let volumeInflight = null;
-
-function extractRows(payload) {
-  if (!payload) return [];
-  if (Array.isArray(payload)) return payload;
-  return payload.rows || payload.list || payload.records || [];
+function platformCodes(rules) {
+  if (!rules || !Array.isArray(rules.flows)) return [];
+  return [...new Set(
+    rules.flows
+      .filter((flow) => flow?.origin === 'platform' && flow.device_code)
+      .map((flow) => String(flow.device_code).trim())
+      .filter(Boolean)
+  )];
 }
 
-function readingFromCache(deviceCode) {
-  const cached = samples.get(deviceCode);
-  if (!cached) return { lpm: 0, ok: false };
-  const ageMin = (Date.now() - cached.at) / 60000;
-  const ok = cached.ok && ageMin >= 0 && ageMin <= MAX_RATE_MINUTES;
-  return { lpm: ok ? cached.lpm : 0, ok };
-}
-
-async function latestLiters(deviceCode) {
-  const conn = await meterPlatformClient.getConnRecordList(deviceCode, {
-    pageNum: 1,
-    pageSize: 8,
-  });
-  if (!conn?.success) return null;
-  const rows = extractRows(conn.data);
-  const report = (rows.length ? rows : extractRows(conn.raw)).find(
-    (row) =>
-      String(row?.direction || '').toLowerCase() === 'client'
-      && String(row?.type || '').toLowerCase() === 'report'
-      && row?.analyticalBody
+async function metersFromDatabase(codes) {
+  const found = new Map();
+  if (!codes.length) return found;
+  const result = await query(
+    `SELECT device_code, liters_forward, raw_forward, online
+     FROM digital_meters
+     WHERE device_code = ANY($1::text[])`,
+    [codes]
   );
-  if (!report) return null;
-  const reading = normalizeMeterPlatformReading({ ...report, deviceCode });
-  const forward = reading.metrics.find((metric) => metric.name === 'volume_positive');
-  const liters = Number(forward?.value);
-  const at = new Date(reading.observedAt).getTime();
-  if (!Number.isFinite(liters) || !Number.isFinite(at)) return null;
-  return { liters, at };
-}
-
-async function refresh(deviceCode) {
-  const sample = await latestLiters(deviceCode);
-  const previous = samples.get(deviceCode);
-  const fetchedAt = Date.now();
-  if (!sample) {
-    if (previous) samples.set(deviceCode, { ...previous, fetchedAt, ok: false, lpm: 0 });
-    return;
-  }
-
-  let lpm = 0;
-  let ok = false;
-  if (previous && sample.at > previous.at) {
-    const minutes = (sample.at - previous.at) / 60000;
-    if (minutes >= 0.15 && minutes <= MAX_RATE_MINUTES) {
-      lpm = (sample.liters - previous.liters) / minutes;
-      if (lpm < 0) lpm = 0;
-      ok = true;
-    }
-  } else if (previous && sample.at === previous.at) {
-    lpm = previous.lpm;
-    ok = previous.ok;
-  }
-
-  samples.set(deviceCode, {
-    liters: sample.liters,
-    at: sample.at,
-    fetchedAt,
-    lpm,
-    ok,
-  });
-}
-
-function litersFromCatalogRow(row) {
-  const raw = Number(row?.totalMetering ?? row?.totalUsage ?? row?.currentForwardUsage);
-  // La lista de la plataforma trae el acumulado en m³.
-  return Number.isFinite(raw) ? Math.round(raw * 1000) : null;
-}
-
-function meterIsOnline(row) {
-  const value = row?.isOnline ?? row?.online;
-  const text = String(value ?? '').toLowerCase();
-  return value === true || value === 1 || text === '1' || text === 'on_line' || text === 'online';
-}
-
-async function platformLiters() {
-  if (!meterPlatformClient.hasMeterPlatformCredentials()) return volumeCache.map;
-  if (volumeCache.map.size && Date.now() - volumeCache.at < CACHE_MS) return volumeCache.map;
-  if (!volumeInflight) {
-    volumeInflight = (async () => {
-      const found = new Map();
-      for (let page = 1; page <= 3; page += 1) {
-        const result = await meterPlatformClient.getDeviceInfoList({ pageNum: page, pageSize: 100 });
-        if (!result.success) break;
-        const rows = extractRows(result.data);
-        for (const row of rows) {
-          const code = String(row?.deviceCode || row?.device_code || '').trim();
-          if (!code) continue;
-          found.set(code, { liters: litersFromCatalogRow(row), online: meterIsOnline(row) });
-        }
-        if (rows.length < 100) break;
-      }
-      if (found.size) volumeCache = { at: Date.now(), map: found };
-      return volumeCache.map;
-    })().finally(() => {
-      volumeInflight = null;
+  for (const row of result.rows || []) {
+    const stored = row.liters_forward == null ? null : Number(row.liters_forward);
+    const raw = row.raw_forward == null ? null : Number(row.raw_forward);
+    const platform = Number.isFinite(raw) ? raw : (Number.isFinite(stored) ? stored / 1000 : null);
+    const liters = Number.isFinite(platform) ? platform * 1000 : null;
+    found.set(row.device_code, {
+      liters: Number.isFinite(liters) ? liters : null,
+      online: typeof row.online === 'boolean' ? row.online : null,
     });
   }
-  return volumeInflight;
+  return found;
 }
 
-function schedule(deviceCode) {
-  if (inflight.has(deviceCode)) return;
-  const job = refresh(deviceCode)
-    .catch((error) => {
-      console.error('[controllerFlowReadings]', deviceCode, error.message);
-    })
-    .finally(() => inflight.delete(deviceCode));
-  inflight.set(deviceCode, job);
+async function ratesFromDatabase(codes) {
+  const rates = new Map();
+  if (!codes.length) return rates;
+  const result = await query(
+    `SELECT device_code, liters_forward, observed_at
+     FROM (
+       SELECT device_code, liters_forward, observed_at,
+              ROW_NUMBER() OVER (PARTITION BY device_code ORDER BY observed_at DESC) AS n
+       FROM digital_meter_readings
+       WHERE device_code = ANY($1::text[])
+     ) recent
+     WHERE n <= 2`,
+    [codes]
+  );
+  const grouped = new Map();
+  for (const row of result.rows || []) {
+    const list = grouped.get(row.device_code) || [];
+    list.push(row);
+    grouped.set(row.device_code, list);
+  }
+  for (const [code, list] of grouped) {
+    if (list.length < 2) continue;
+    const [newer, older] = list;
+    const litersNow = Number(newer.liters_forward);
+    const litersThen = Number(older.liters_forward);
+    const atNow = new Date(newer.observed_at).getTime();
+    const atThen = new Date(older.observed_at).getTime();
+    if (!Number.isFinite(litersNow) || !Number.isFinite(litersThen) || !(atNow > atThen)) continue;
+    const minutes = (atNow - atThen) / 60000;
+    if (minutes < 0.15 || minutes > MAX_RATE_MINUTES) continue;
+    const lpm = Math.max(0, (litersNow - litersThen) / minutes);
+    rates.set(code, Math.round(lpm * 10) / 10);
+  }
+  return rates;
 }
 
 /**
  * Rechazo, producción y purificada a tienda no tienen pulso en la placa.
- * La respuesta les adjunta el acumulado en litros, si están en línea y, si ya hay dos lecturas, el caudal.
+ * El controlador recibe los litros, el caudal y el estado en línea guardados en la base.
  * Nada de esto se escribe dentro de rules.
  */
 export async function decorateRulesForDevice(rules) {
-  if (!rules || !Array.isArray(rules.flows)) return rules;
-  if (!meterPlatformClient.hasMeterPlatformCredentials()) return rules;
+  const codes = platformCodes(rules);
+  if (!codes.length) return rules;
 
-  const catalog = await platformLiters();
+  let stored = new Map();
+  let rates = new Map();
+  try {
+    await storeAssignedReadings(codes);
+    stored = await metersFromDatabase(codes);
+    rates = await ratesFromDatabase(codes);
+  } catch (error) {
+    console.error('[controllerFlowReadings] base no disponible', error.message);
+    return rules;
+  }
+
   const flows = rules.flows.map((flow) => {
     if (flow?.origin !== 'platform' || !flow.device_code) return flow;
-    const deviceCode = String(flow.device_code);
-    const cached = samples.get(deviceCode);
-    if (!cached || Date.now() - cached.fetchedAt >= CACHE_MS) schedule(deviceCode);
-    const live = readingFromCache(deviceCode);
-    const entry = catalog.get(deviceCode);
-    const liters = entry && Number.isFinite(entry.liters) ? entry.liters : null;
-    const extra = { lpm: live.lpm, ok: live.ok };
-    if (Number.isFinite(liters)) extra.liters = liters;
-    if (entry) extra.online = entry.online;
+    const row = stored.get(String(flow.device_code));
+    if (!row) return flow;
+    const extra = { lpm: rates.get(String(flow.device_code)) || 0, ok: rates.has(String(flow.device_code)) };
+    if (Number.isFinite(row.liters)) extra.liters = Math.round(row.liters * 10) / 10;
+    if (row.online != null) extra.online = row.online;
     return { ...flow, ...extra };
   });
 

@@ -668,6 +668,32 @@ class MQTTService {
       }
       
       this._enqueueTiwaterSave(sensorDataPayload);
+
+      if (data.source === 'controlador' && data.product) {
+        const readings = {
+          presion_in: data.presion_in,
+          presion_2: data.presion_2,
+          presion_3: data.presion_3,
+          presion_4: data.presion_4,
+          presion_5: data.presion_5,
+          flujo_entrada: data.flujo_entrada,
+          caudal_cruda: data.caudal_cruda,
+          flujo_produccion: data.flujo_produccion,
+          flujo_rechazo: data.flujo_rechazo,
+          flujo_purificada: data.flujo_purificada,
+          acumulado_cruda: data.acumulado_cruda,
+          eficiencia: data.eficiencia,
+          relay_1: data.relay_1,
+          relay_2: data.relay_2,
+          relay_3: data.relay_3,
+        };
+        try {
+          const saved = await ProductModel.mergeStatus(String(data.product).trim(), readings);
+          if (!saved) console.warn(`[MQTT] producto de prueba no encontrado: ${data.product}`);
+        } catch (error) {
+          console.error('[MQTT] no se pudieron guardar las lecturas en el producto:', error.message);
+        }
+      }
       
     } catch (error) {
       console.error(`[MQTT] ❌ Error al procesar datos de tiwater/${codigo_tienda}:`, error);
@@ -696,7 +722,18 @@ class MQTTService {
       caudal_cruda: data['CAUDAL CRUDA'] || data['caudal_cruda'] || null,
       caudal_cruda_lmin: data['CAUDAL CRUDA L/min'] || data['caudal_cruda_l_min'] || null,
       acumulado_cruda: data['ACUMULADO CRUDA'] || data['acumulado_cruda'] || null,
+      flujo_entrada: data['flujo_entrada'] || data['caudal_entrada'] || null,
+      flujo_purificada: data['flujo_purificada'] || data['caudal_purificada'] || null,
+      acumulado_produccion: data['acumulado_produccion'] || null,
+      acumulado_rechazo: data['acumulado_rechazo'] || null,
       presion_in: data['presion_in'] || data['pressure_in'] || null,
+      presion_2: data['presion_2'] || data['pressure_2'] || null,
+      presion_3: data['presion_3'] || data['pressure_3'] || null,
+      presion_4: data['presion_4'] || data['pressure_4'] || null,
+      presion_5: data['presion_5'] || data['pressure_5'] || null,
+      relay_1: data['relay_1'] ?? null,
+      relay_2: data['relay_2'] ?? null,
+      relay_3: data['relay_3'] ?? null,
       presion_out: data['presion_out'] || data['pressure_out'] || null,
       presion_co2: data['PRESION CO2'] || data['presion_co2'] || null,
       eficiencia: data['EFICIENCIA'] || data['eficiencia'] || null,

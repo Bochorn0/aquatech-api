@@ -1617,6 +1617,42 @@ export const getPuntoVentaDetalleV2 = async (req, res) => {
                   code = 'level_cruda';
                   label = 'Nivel Cruda';
                   break;
+                case 'flujo_entrada':
+                  code = 'flujo_entrada';
+                  label = 'Flujo Entrada';
+                  break;
+                case 'flujo_purificada':
+                  code = 'flujo_purificada';
+                  label = 'Flujo Purificada';
+                  break;
+                case 'presion_2':
+                  code = 'presion_2';
+                  label = 'Presión 2';
+                  break;
+                case 'presion_3':
+                  code = 'presion_3';
+                  label = 'Presión 3';
+                  break;
+                case 'presion_4':
+                  code = 'presion_4';
+                  label = 'Presión 4';
+                  break;
+                case 'presion_5':
+                  code = 'presion_5';
+                  label = 'Presión 5';
+                  break;
+                case 'relay_1':
+                  code = 'relay_1';
+                  label = 'Relevador 1';
+                  break;
+                case 'relay_2':
+                  code = 'relay_2';
+                  label = 'Relevador 2';
+                  break;
+                case 'relay_3':
+                  code = 'relay_3';
+                  label = 'Relevador 3';
+                  break;
                 default:
                   code = sensorName || sensorType || 'unknown';
               }

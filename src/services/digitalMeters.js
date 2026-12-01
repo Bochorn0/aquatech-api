@@ -81,6 +81,7 @@ async function refreshReading(deviceCode) {
 
   const reading = normalizeMeterPlatformReading({ ...report, deviceCode });
   const forward = reading.metrics.find((metric) => metric.name === 'volume_positive');
+  const onlineMetric = reading.metrics.find((metric) => metric.name === 'online');
   let request = {};
   if (typeof report.analyticalBody === 'string' && report.analyticalBody.trim()) {
     try {
@@ -95,12 +96,26 @@ async function refreshReading(deviceCode) {
     deviceCode,
     deviceType: null,
     installAddress: null,
-    online: null,
+    online: onlineMetric ? Number(onlineMetric.value) === 1 : null,
     litersForward: Number.isFinite(liters) ? liters : null,
     rawForward: Number.isFinite(rawForward) ? rawForward : null,
     lastReportAt: observedAt(report.createTime || reading.observedAt),
   });
   return true;
+}
+
+export async function storeAssignedReadings(codes) {
+  const assigned = cleanCodes(codes);
+  if (!assigned.length || !meterPlatformClient.hasMeterPlatformCredentials()) return;
+  for (const deviceCode of assigned) {
+    try {
+      if (await readingIsFresh(deviceCode)) continue;
+      const saved = await refreshReading(deviceCode);
+      if (!saved) await markReadingChecked(deviceCode);
+    } catch (error) {
+      console.error('[digitalMeters] reading', deviceCode, error.message);
+    }
+  }
 }
 
 function cleanCodes(codes) {
