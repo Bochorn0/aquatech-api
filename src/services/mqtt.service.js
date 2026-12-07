@@ -705,8 +705,8 @@ class MQTTService {
   mapTiwaterDataToStandard(data) {
     return {
       // Mapear campos con espacios a formato estándar
-      flujo_produccion: data['CAUDAL PURIFICADA'] || data['caudal_purificada'] || null,
-      flujo_rechazo: data['CAUDAL RECHAZO'] || data['caudal_rechazo'] || null,
+      flujo_produccion: data['CAUDAL PURIFICADA'] || data['caudal_purificada'] || data['flujo_produccion'] || null,
+      flujo_rechazo: data['CAUDAL RECHAZO'] || data['caudal_rechazo'] || data['flujo_rechazo'] || null,
       flujo_recuperacion: data['CAUDAL RECUPERACION'] || data['caudal_recuperacion'] || null,
       tds: data['TDS'] ?? data['tds'] ?? null,
       
