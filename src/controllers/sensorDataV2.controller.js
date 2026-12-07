@@ -20,16 +20,29 @@ const HYDRAULIC_CODES = new Set([
   'pressure_in', 'pressure_out', 'caudal_cruda', 'caudal_cruda_lmin', 'acumulado_cruda',
 ]);
 
+/** Sensores que solo reporta el equipo de osmosis con presiones y relevadores. */
+const TODO_EN_UNO_CODES = new Set([
+  'presion_2', 'presion_3', 'presion_4', 'presion_5',
+  'pressure_2', 'pressure_3', 'pressure_4', 'pressure_5',
+  'relay_1', 'relay_2', 'relay_3',
+  'flujo_entrada', 'flujo_purificada',
+]);
+
+function normalizeReportedType(value) {
+  return String(value || '').trim().toLowerCase().replace(/\s+/g, '_');
+}
+
 /** TIWater clásico conserva su tipo. El equipo de presiones, flujos y relevadores es todo_en_uno. */
 function resolveReportedProductType(osmosis, matchingProduct, puntoType) {
-  const punto = String(puntoType || '').trim();
+  const punto = normalizeReportedType(puntoType);
   if (punto === 'todo_en_uno') return 'todo_en_uno';
+  const codes = new Set((osmosis?.status || []).map((sensor) => String(sensor?.code || '').toLowerCase()));
+  if ([...codes].some((code) => TODO_EN_UNO_CODES.has(code))) return 'todo_en_uno';
   const linked = String(matchingProduct?.product_type || osmosis?.product_type || '').trim();
-  if (linked === 'todo_en_uno') return 'todo_en_uno';
+  if (normalizeReportedType(linked) === 'todo_en_uno') return 'todo_en_uno';
   if (linked === 'Osmosis' || linked === 'TIWater') return linked;
   const resourceType = String(osmosis?.resourceType || '').toLowerCase();
   if (resourceType !== 'tiwater') return linked || 'Osmosis';
-  const codes = new Set((osmosis?.status || []).map((sensor) => String(sensor?.code || '').toLowerCase()));
   const classic = [...codes].some((code) => CLASSIC_TIWATER_CODES.has(code));
   const hydraulic = [...codes].some((code) => HYDRAULIC_CODES.has(code));
   if (hydraulic && !classic) return 'todo_en_uno';
@@ -1789,7 +1802,8 @@ export const getPuntoVentaDetalleV2 = async (req, res) => {
 
     const externalEnrichment = await enrichDetalleWithExternal({ puntoFromPG });
 
-    if (osmosisSystems.length === 0 && !tuyaEnrichment.skipDefaultPlaceholder && !externalEnrichment.externalMeters?.length) {
+    const puntoIsTodoEnUno = normalizeReportedType(punto.product_type) === 'todo_en_uno';
+    if (osmosisSystems.length === 0 && !puntoIsTodoEnUno && !tuyaEnrichment.skipDefaultPlaceholder && !externalEnrichment.externalMeters?.length) {
       console.log(`[SensorDataV2] No sensor/Tuya/external data for ${codigoTiendaNorm}; returning default TIWater placeholders`);
       osmosisSystems.push(buildDefaultTiwaterOsmosisSystem());
     }
@@ -2199,6 +2213,7 @@ export const getSensorTimeSeries = async (req, res) => {
   try {
     const { codigoTienda, resourceId, sensorName, startDate, endDate, interval = '1 hour', resourceType } = req.query;
     const seriesResource = String(resourceType || 'osmosis').toLowerCase();
+    const anyResource = seriesResource === 'any';
 
     if (!codigoTienda || !sensorName) {
       return res.status(400).json({
@@ -2216,13 +2231,17 @@ export const getSensorTimeSeries = async (req, res) => {
         MAX(s.value) AS max_value,
         COUNT(*) AS count
       FROM sensores s INNER JOIN sensores_message m ON s.sensores_message_id = m.id
-      WHERE m.codigotienda = $2
-        AND s.name = $3
-        AND m.resourcetype = $4
+      WHERE UPPER(TRIM(m.codigotienda)) = $2
+        AND (LOWER(s.name) = LOWER($3) OR LOWER(s.type) = LOWER($3))
     `;
 
-    const params = [interval, codigoTienda.toUpperCase(), sensorName, seriesResource];
-    let paramIndex = 5;
+    const params = [interval, codigoTienda.toUpperCase(), sensorName];
+    let paramIndex = 4;
+    if (!anyResource) {
+      timeSeriesQuery += ` AND LOWER(COALESCE(m.resourcetype, '')) = $${paramIndex}`;
+      params.push(seriesResource);
+      paramIndex += 1;
+    }
 
     if (resourceId) {
       timeSeriesQuery += ` AND m.resourceid = $${paramIndex}`;
