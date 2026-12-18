@@ -100,6 +100,8 @@ function normalizePressureAlarms(input) {
     if (maxPsi <= minPsi) maxPsi = Math.min(200, minPsi + 1);
     if (margin < 0) margin = 0;
     if (margin * 2 >= maxPsi - minPsi) margin = Math.max(0, (maxPsi - minPsi) / 2 - 0.1);
+    let scale = clampNumber(found.scale, 1);
+    if (!(scale >= 0.5) || scale > 1.5) scale = 1;
     const channel = ['portal', 'email', 'both'].includes(found.channel) ? found.channel : 'portal';
     return {
       sensor,
@@ -107,6 +109,7 @@ function normalizePressureAlarms(input) {
       min_psi: Math.round(minPsi * 10) / 10,
       max_psi: Math.round(maxPsi * 10) / 10,
       margin_psi: Math.round(margin * 10) / 10,
+      scale: Math.round(scale * 10000) / 10000,
       channel,
       email: String(found.email || '').trim().slice(0, 80),
     };
