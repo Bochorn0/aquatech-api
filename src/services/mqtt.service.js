@@ -682,6 +682,8 @@ class MQTTService {
           flujo_rechazo: data.flujo_rechazo,
           flujo_purificada: data.flujo_purificada,
           acumulado_cruda: data.acumulado_cruda,
+          acumulado_produccion: data.acumulado_produccion,
+          acumulado_rechazo: data.acumulado_rechazo,
           eficiencia: data.eficiencia,
           relay_1: data.relay_1,
           relay_2: data.relay_2,
@@ -689,6 +691,9 @@ class MQTTService {
           relay_1_s: data.relay_1_s,
           relay_2_s: data.relay_2_s,
           relay_3_s: data.relay_3_s,
+          relay_1_on: data.relay_1_on,
+          relay_2_on: data.relay_2_on,
+          relay_3_on: data.relay_3_on,
         };
         try {
           const saved = await ProductModel.mergeStatus(String(data.product).trim(), readings);
@@ -740,6 +745,9 @@ class MQTTService {
       relay_1_s: data['relay_1_s'] ?? null,
       relay_2_s: data['relay_2_s'] ?? null,
       relay_3_s: data['relay_3_s'] ?? null,
+      relay_1_on: data['relay_1_on'] ?? null,
+      relay_2_on: data['relay_2_on'] ?? null,
+      relay_3_on: data['relay_3_on'] ?? null,
       presion_out: data['presion_out'] || data['pressure_out'] || null,
       presion_co2: data['PRESION CO2'] || data['presion_co2'] || null,
       eficiencia: data['EFICIENCIA'] || data['eficiencia'] || null,

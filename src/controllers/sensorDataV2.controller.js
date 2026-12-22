@@ -26,7 +26,9 @@ const TODO_EN_UNO_CODES = new Set([
   'pressure_2', 'pressure_3', 'pressure_4', 'pressure_5',
   'relay_1', 'relay_2', 'relay_3',
   'relay_1_s', 'relay_2_s', 'relay_3_s',
+  'relay_1_on', 'relay_2_on', 'relay_3_on',
   'flujo_entrada', 'flujo_purificada',
+  'acumulado_produccion', 'acumulado_rechazo',
 ]);
 
 function normalizeReportedType(value) {
@@ -2207,6 +2209,17 @@ export const getPuntoVentaDetalleV2 = async (req, res) => {
   }
 };
 
+function intervalSeconds(interval) {
+  const match = String(interval || '1 hour').trim().match(/^(\d+)\s*(second|seconds|minute|minutes|hour|hours|day|days)$/i);
+  if (!match) return 3600;
+  const amount = Number(match[1]);
+  const unit = match[2].toLowerCase();
+  if (unit.startsWith('second')) return amount;
+  if (unit.startsWith('minute')) return amount * 60;
+  if (unit.startsWith('hour')) return amount * 3600;
+  return amount * 86400;
+}
+
 /**
  * Get sensor time series data for charts
  */
@@ -2223,10 +2236,10 @@ export const getSensorTimeSeries = async (req, res) => {
       });
     }
 
-    // Build query for time series aggregation (TimescaleDB)
+    const bucketSeconds = intervalSeconds(interval);
     let timeSeriesQuery = `
       SELECT 
-        time_bucket($1::interval, m.timestamp) AS time_bucket,
+        to_timestamp(floor(extract(epoch from m.timestamp) / $1) * $1) AS time_bucket,
         AVG(s.value) AS avg_value,
         MIN(s.value) AS min_value,
         MAX(s.value) AS max_value,
@@ -2236,7 +2249,7 @@ export const getSensorTimeSeries = async (req, res) => {
         AND (LOWER(s.name) = LOWER($3) OR LOWER(s.type) = LOWER($3))
     `;
 
-    const params = [interval, codigoTienda.toUpperCase(), sensorName];
+    const params = [bucketSeconds, codigoTienda.toUpperCase(), sensorName];
     let paramIndex = 4;
     if (!anyResource) {
       timeSeriesQuery += ` AND LOWER(COALESCE(m.resourcetype, '')) = $${paramIndex}`;
