@@ -25,6 +25,7 @@ const TODO_EN_UNO_CODES = new Set([
   'presion_2', 'presion_3', 'presion_4', 'presion_5',
   'pressure_2', 'pressure_3', 'pressure_4', 'pressure_5',
   'relay_1', 'relay_2', 'relay_3',
+  'relay_1_s', 'relay_2_s', 'relay_3_s',
   'flujo_entrada', 'flujo_purificada',
 ]);
 

@@ -686,6 +686,9 @@ class MQTTService {
           relay_1: data.relay_1,
           relay_2: data.relay_2,
           relay_3: data.relay_3,
+          relay_1_s: data.relay_1_s,
+          relay_2_s: data.relay_2_s,
+          relay_3_s: data.relay_3_s,
         };
         try {
           const saved = await ProductModel.mergeStatus(String(data.product).trim(), readings);
@@ -705,8 +708,8 @@ class MQTTService {
   mapTiwaterDataToStandard(data) {
     return {
       // Mapear campos con espacios a formato estándar
-      flujo_produccion: data['CAUDAL PURIFICADA'] || data['caudal_purificada'] || null,
-      flujo_rechazo: data['CAUDAL RECHAZO'] || data['caudal_rechazo'] || null,
+      flujo_produccion: data['CAUDAL PURIFICADA'] || data['caudal_purificada'] || data['flujo_produccion'] || null,
+      flujo_rechazo: data['CAUDAL RECHAZO'] || data['caudal_rechazo'] || data['flujo_rechazo'] || null,
       flujo_recuperacion: data['CAUDAL RECUPERACION'] || data['caudal_recuperacion'] || null,
       tds: data['TDS'] ?? data['tds'] ?? null,
       
@@ -734,6 +737,9 @@ class MQTTService {
       relay_1: data['relay_1'] ?? null,
       relay_2: data['relay_2'] ?? null,
       relay_3: data['relay_3'] ?? null,
+      relay_1_s: data['relay_1_s'] ?? null,
+      relay_2_s: data['relay_2_s'] ?? null,
+      relay_3_s: data['relay_3_s'] ?? null,
       presion_out: data['presion_out'] || data['pressure_out'] || null,
       presion_co2: data['PRESION CO2'] || data['presion_co2'] || null,
       eficiencia: data['EFICIENCIA'] || data['eficiencia'] || null,
