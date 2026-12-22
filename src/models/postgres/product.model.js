@@ -220,8 +220,11 @@ class ProductModel {
       const numeric = Number(value);
       if (!Number.isFinite(numeric)) return;
       const found = next.find((item) => item && item.code === code);
-      if (found) found.value = numeric;
-      else next.push({ code, value: numeric });
+      const timestamp = new Date().toISOString();
+      if (found) {
+        found.value = numeric;
+        found.timestamp = timestamp;
+      } else next.push({ code, value: numeric, timestamp });
     });
     const numericId = parseInt(existing._id, 10);
     await query(
