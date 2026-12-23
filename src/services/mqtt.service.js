@@ -701,6 +701,20 @@ class MQTTService {
         } catch (error) {
           console.error('[MQTT] no se pudieron guardar las lecturas en el producto:', error.message);
         }
+        const controllerId = String(data.device_id || codigo_tienda || '').trim();
+        if (controllerId) {
+          try {
+            const controller = await ControllerModel.findByDeviceId(controllerId);
+            if (controller) {
+              await ControllerModel.update(controller.id, {
+                online: true,
+                last_time_active: Math.floor(Date.now() / 1000),
+              });
+            }
+          } catch (error) {
+            console.error('[MQTT] no se pudo marcar el controlador en línea:', error.message);
+          }
+        }
       }
       
     } catch (error) {

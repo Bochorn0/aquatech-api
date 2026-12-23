@@ -2173,7 +2173,7 @@ export const getPuntoVentaDetalleV2 = async (req, res) => {
         }
       } catch (fallbackErr) {
         const tieneControladorOnline = punto.controladores?.some(
-          (ctrl) => ctrl.last_time_active && (now - ctrl.last_time_active * 1000 <= ONLINE_THRESHOLD_MS)
+          (ctrl) => ctrl.last_time_active && (now - ctrl.last_time_active * 1000 <= 7 * 60 * 1000)
         );
         const tieneOsmosisOnline = osmosisSystems.some((osmosis) => osmosis.online);
         isOnline = tieneControladorOnline || tieneOsmosisOnline;
@@ -2932,4 +2932,228 @@ export async function getSensorLatest(req, res) {
     });
   }
 }
+
+const MENSAJE_SENSOR_TYPE_RE = /^[a-zA-Z0-9_]{1,64}$/;
+
+function parseMensajeDate(value, fallback) {
+  if (value == null || String(value).trim() === '') return fallback;
+  const parsed = new Date(String(value));
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed;
+}
+
+function readingsToPayload(readings) {
+  const payload = {};
+  for (const reading of readings) {
+    const key = reading.type || reading.name;
+    if (!key) continue;
+    payload[key] = reading.value;
+  }
+  return payload;
+}
+
+/**
+ * GET /api/v2.0/puntoVentas/:id/mensajes
+ * Lista los mensajes recibidos del controlador para un punto de venta.
+ * Query: start, end, sensor, q, relay, page, limit
+ */
+export const getPuntoVentaMensajesV2 = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const PuntoVentaModel = (await import('../models/postgres/puntoVenta.model.js')).default;
+    let puntoFromPG = null;
+    if (/^\d+$/.test(id)) {
+      puntoFromPG = await PuntoVentaModel.findById(parseInt(id, 10));
+    }
+    if (!puntoFromPG) {
+      puntoFromPG = await PuntoVentaModel.findByCode(id);
+    }
+    if (!puntoFromPG) {
+      return res.status(404).json({ success: false, message: 'Punto de venta no encontrado' });
+    }
+
+    const codigoTienda = String(puntoFromPG.codigo_tienda || puntoFromPG.code || '').trim();
+    if (!codigoTienda) {
+      return res.status(400).json({ success: false, message: 'El punto de venta no tiene código de tienda' });
+    }
+    const storeCodes = [...new Set(
+      [puntoFromPG.codigo_tienda, puntoFromPG.code, codigoTienda]
+        .map((value) => String(value || '').trim())
+        .filter(Boolean)
+    )];
+
+    const now = new Date();
+    const defaultStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const start = parseMensajeDate(req.query.start, defaultStart);
+    const end = parseMensajeDate(req.query.end, now);
+    if (!start || !end) {
+      return res.status(400).json({ success: false, message: 'El rango de fechas no es válido' });
+    }
+    if (start.getTime() > end.getTime()) {
+      return res.status(400).json({ success: false, message: 'La fecha inicial debe ser anterior a la fecha final' });
+    }
+    const maxRangeMs = 31 * 24 * 60 * 60 * 1000;
+    if (end.getTime() - start.getTime() > maxRangeMs) {
+      return res.status(400).json({ success: false, message: 'El rango máximo es de 31 días' });
+    }
+
+    let page = parseInt(String(req.query.page ?? '1'), 10);
+    let limit = parseInt(String(req.query.limit ?? '25'), 10);
+    if (Number.isNaN(page) || page < 1) page = 1;
+    if (Number.isNaN(limit) || limit < 1) limit = 25;
+    limit = Math.min(100, limit);
+    const offset = (page - 1) * limit;
+
+    const sensor = req.query.sensor != null ? String(req.query.sensor).trim() : '';
+    if (sensor && !MENSAJE_SENSOR_TYPE_RE.test(sensor)) {
+      return res.status(400).json({ success: false, message: 'El filtro de dato no es válido' });
+    }
+
+    const search = req.query.q != null ? String(req.query.q).trim().slice(0, 80) : '';
+    const relayRaw = req.query.relay != null ? String(req.query.relay).trim() : '';
+    const relay = relayRaw === '1' || relayRaw === '2' || relayRaw === '3' ? relayRaw : '';
+    if (relayRaw && !relay) {
+      return res.status(400).json({ success: false, message: 'El filtro de relevador no es válido' });
+    }
+
+    const params = [storeCodes, start.toISOString(), end.toISOString()];
+    const where = [
+      `(
+        UPPER(TRIM(m.codigotienda)) = ANY(SELECT UPPER(TRIM(code)) FROM unnest($1::text[]) AS code)
+        OR UPPER(TRIM(COALESCE(m.resourceid, ''))) = ANY(SELECT UPPER(TRIM(code)) FROM unnest($1::text[]) AS code)
+      )`,
+      'COALESCE(m.timestamp, m.createdat) >= $2::timestamptz',
+      'COALESCE(m.timestamp, m.createdat) <= $3::timestamptz',
+    ];
+
+    if (sensor) {
+      params.push(sensor);
+      where.push(`EXISTS (
+        SELECT 1 FROM sensores s
+        WHERE s.sensores_message_id = m.id
+          AND (s.type = $${params.length} OR s.name = $${params.length})
+      )`);
+    }
+
+    if (relay) {
+      params.push(`relay_${relay}`);
+      where.push(`EXISTS (
+        SELECT 1 FROM sensores s
+        WHERE s.sensores_message_id = m.id
+          AND s.type = $${params.length}
+          AND COALESCE(s.value, 0) >= 1
+      )`);
+    }
+
+    if (search) {
+      params.push(`%${search}%`);
+      const idx = params.length;
+      where.push(`(
+        m.resourceid ILIKE $${idx}
+        OR COALESCE(m.resourcetype, '') ILIKE $${idx}
+        OR COALESCE(m.meta::text, '') ILIKE $${idx}
+        OR EXISTS (
+          SELECT 1 FROM sensores s
+          WHERE s.sensores_message_id = m.id
+            AND (
+              COALESCE(s.name, '') ILIKE $${idx}
+              OR COALESCE(s.type, '') ILIKE $${idx}
+              OR COALESCE(s.value::text, '') ILIKE $${idx}
+            )
+        )
+      )`);
+    }
+
+    const whereSql = where.join(' AND ');
+    const countResult = await query(
+      `SELECT COUNT(*)::int AS total FROM sensores_message m WHERE ${whereSql}`,
+      params
+    );
+    const total = countResult.rows?.[0]?.total || 0;
+
+    params.push(limit, offset);
+    const listResult = await query(
+      `SELECT
+         m.id,
+         m.timestamp,
+         m.createdat,
+         m.resourceid,
+         m.resourcetype,
+         m.meta,
+         COALESCE(
+           json_agg(
+             json_build_object(
+               'name', s.name,
+               'type', s.type,
+               'value', s.value
+             )
+             ORDER BY s.id
+           ) FILTER (WHERE s.id IS NOT NULL),
+           '[]'::json
+         ) AS readings
+       FROM sensores_message m
+       LEFT JOIN sensores s ON s.sensores_message_id = m.id
+       WHERE ${whereSql}
+       GROUP BY m.id
+       ORDER BY COALESCE(m.timestamp, m.createdat) DESC, m.id DESC
+       LIMIT $${params.length - 1} OFFSET $${params.length}`,
+      params
+    );
+
+    const typesResult = await query(
+      `SELECT DISTINCT s.type
+       FROM sensores s
+       INNER JOIN sensores_message m ON m.id = s.sensores_message_id
+       WHERE (
+           UPPER(TRIM(m.codigotienda)) = ANY(SELECT UPPER(TRIM(code)) FROM unnest($1::text[]) AS code)
+           OR UPPER(TRIM(COALESCE(m.resourceid, ''))) = ANY(SELECT UPPER(TRIM(code)) FROM unnest($1::text[]) AS code)
+         )
+         AND COALESCE(m.timestamp, m.createdat) >= $2::timestamptz
+         AND COALESCE(m.timestamp, m.createdat) <= $3::timestamptz
+         AND s.type IS NOT NULL
+       ORDER BY s.type`,
+      [storeCodes, start.toISOString(), end.toISOString()]
+    );
+
+    const items = (listResult.rows || []).map((row) => {
+      const readings = Array.isArray(row.readings) ? row.readings : [];
+      const meta = row.meta && typeof row.meta === 'object' ? row.meta : {};
+      const original = meta.original_payload && typeof meta.original_payload === 'object'
+        ? meta.original_payload
+        : null;
+      return {
+        id: row.id,
+        timestamp: row.timestamp,
+        received_at: row.createdat,
+        resource_id: row.resourceid,
+        resource_type: row.resourcetype,
+        source: meta.source || null,
+        readings,
+        payload: original || readingsToPayload(readings),
+        has_original_payload: Boolean(original),
+      };
+    });
+
+    return res.json({
+      success: true,
+      data: {
+        codigo_tienda: codigoTienda,
+        start: start.toISOString(),
+        end: end.toISOString(),
+        page,
+        limit,
+        total,
+        sensor_types: (typesResult.rows || []).map((row) => row.type).filter(Boolean),
+        items,
+      },
+    });
+  } catch (error) {
+    console.error('[getPuntoVentaMensajesV2]', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Error al obtener los mensajes recibidos',
+      error: error.message,
+    });
+  }
+};
 
