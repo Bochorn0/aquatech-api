@@ -351,6 +351,9 @@ class PostgresService {
         { type: 'relay_1_on', value: mqttData.relay_1_on, name: 'Último encendido bomba' },
         { type: 'relay_2_on', value: mqttData.relay_2_on, name: 'Último encendido cloro' },
         { type: 'relay_3_on', value: mqttData.relay_3_on, name: 'Último encendido flush' },
+        { type: 'relay_1_off', value: mqttData.relay_1_off, name: 'Último apagado bomba' },
+        { type: 'relay_2_off', value: mqttData.relay_2_off, name: 'Último apagado cloro' },
+        { type: 'relay_3_off', value: mqttData.relay_3_off, name: 'Último apagado flush' },
         { type: 'presion_out', value: mqttData.presion_out || mqttData.pressure_out, name: 'Presión Salida' },
         { type: 'presion_co2', value: mqttData.presion_co2, name: 'Presión CO2' },
         { type: 'eficiencia', value: mqttData.eficiencia, name: 'Eficiencia' },
@@ -448,9 +451,10 @@ class PostgresService {
       // Message + detail: one row in sensores_message (meta once), N rows in sensores (name, type, value only)
       const resourceId = context.equipo_id || mqttData.equipo_id || mqttData.gateway_id || null;
       const resourceType = context.resource_type || this.detectResourceType(context);
+      const relayEvents = Array.isArray(mqttData.relay_eventos) ? mqttData.relay_eventos : null;
       const messageMeta = process.env.SENSORES_META_STORE_ORIGINAL_PAYLOAD === 'true'
-        ? { source: mqttData.source || context.source || 'MQTT', gateway_ip: mqttData.gateway_ip || mqttData.ip || null, rssi: mqttData.rssi || null, original_payload: mqttData }
-        : { source: mqttData.source || context.source || 'MQTT', gateway_ip: mqttData.gateway_ip || mqttData.ip || null, rssi: mqttData.rssi || null };
+        ? { source: mqttData.source || context.source || 'MQTT', gateway_ip: mqttData.gateway_ip || mqttData.ip || null, rssi: mqttData.rssi || null, original_payload: mqttData, ...(relayEvents ? { relay_eventos: relayEvents } : {}) }
+        : { source: mqttData.source || context.source || 'MQTT', gateway_ip: mqttData.gateway_ip || mqttData.ip || null, rssi: mqttData.rssi || null, ...(relayEvents ? { relay_eventos: relayEvents } : {}) };
       const { id: messageId } = await SensoresMessageModel.createMessage({
         timestamp,
         clientid: clientId,
@@ -580,6 +584,9 @@ class PostgresService {
       'relay_1_on': '',
       'relay_2_on': '',
       'relay_3_on': '',
+      'relay_1_off': '',
+      'relay_2_off': '',
+      'relay_3_off': '',
       'presion_co2': 'PSI',
       'eficiencia': '%',
       'vida': 'días',
