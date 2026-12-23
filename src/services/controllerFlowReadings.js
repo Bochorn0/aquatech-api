@@ -71,12 +71,46 @@ async function ratesFromDatabase(codes) {
   return rates;
 }
 
+const PIN_CANON = {
+  19: 'Cruda a tienda',
+  4: 'Produccion',
+  17: 'Rechazo',
+};
+const PIN_ALIASES = {
+  19: ['cruda a tienda', 'tienda cruda'],
+  4: ['produccion', 'producción'],
+  17: ['rechazo'],
+};
+
+function foldName(value) {
+  return String(value || '').trim().toLowerCase();
+}
+
+/** Si producción y rechazo quedaron con el nombre del otro pin, se corrige al leer. */
+function alignPinFlowNames(rules) {
+  if (!rules || !Array.isArray(rules.flows)) return rules;
+  const flows = rules.flows.map((flow) => {
+    if (flow?.origin !== 'pin') return flow;
+    const pin = Number(flow.pin);
+    const canon = PIN_CANON[pin];
+    if (!canon) return flow;
+    const name = foldName(flow.name);
+    const belongsElsewhere = Object.entries(PIN_ALIASES).some(([otherPin, aliases]) => (
+      Number(otherPin) !== pin && aliases.includes(name)
+    ));
+    if (!name || belongsElsewhere) return { ...flow, name: canon, pin };
+    return flow;
+  });
+  return { ...rules, flows };
+}
+
 /**
  * Rechazo, producción y purificada a tienda no tienen pulso en la placa.
  * El controlador recibe los litros, el caudal y el estado en línea guardados en la base.
  * Nada de esto se escribe dentro de rules.
  */
 export async function decorateRulesForDevice(rules) {
+  rules = alignPinFlowNames(rules);
   const codes = platformCodes(rules);
   if (!codes.length) return rules;
 

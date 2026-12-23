@@ -7,6 +7,7 @@ import NotificationModel from '../models/postgres/notification.model.js';
 import UserModel from '../models/postgres/user.model.js';
 import emailHelper from '../utils/email.helper.js';
 import { decorateRulesForDevice } from '../services/controllerFlowReadings.js';
+import { isOnlineByLastActive } from '../utils/onlineStatus.js';
 
 const recentPressureAlarms = new Map();
 
@@ -36,12 +37,9 @@ export const getControllers = async (req, res) => {
 
     let controllers = await ControllerModel.find({});
 
-    const ONLINE_THRESHOLD_MS = 5000;
-    const now = Date.now();
-
     const controllersWithOnline = controllers.map(ctrl => ({
       ...ctrl,
-      online: ctrl.last_time_active && (now - ctrl.last_time_active <= ONLINE_THRESHOLD_MS)
+      online: isOnlineByLastActive(ctrl.last_time_active, undefined, ctrl.online)
     }));
 
     if (controllersWithOnline.length === 0) {
@@ -67,8 +65,6 @@ export const getActiveControllers = async (req, res) => {
   try {
     const clientes = await ClientModel.find();
     const productos = await ProductModel.find();
-    const ONLINE_THRESHOLD_MS = 5000;
-    const now = Date.now();
     console.log('Fetching Active Controllers from Postgres...');
 
     const { online, cliente, product } = req.query;
@@ -96,7 +92,7 @@ export const getActiveControllers = async (req, res) => {
         ...ctrl,
         client_name: clientName,
         product_name: productName,
-        online: ctrl.last_time_active && (now - ctrl.last_time_active <= ONLINE_THRESHOLD_MS)
+        online: isOnlineByLastActive(ctrl.last_time_active, undefined, ctrl.online)
       };
     });
 
@@ -118,6 +114,7 @@ export const getControllerById = async (req, res) => {
 
     const safeController = {
       ...controller,
+      online: isOnlineByLastActive(controller.last_time_active, undefined, controller.online),
       reset_pending: controller.reset_pending ?? false,
       flush_pending: controller.flush_pending ?? false,
       lapso_actualizacion: controller.update_controller_time ?? controller.lapso_actualizacion ?? 60000,

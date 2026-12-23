@@ -7,6 +7,7 @@ import {
   getOsmosisSystemByPuntoVenta,
   getPuntoVentaDetalleV2,
   getPuntoVentaHistoricoV2,
+  getPuntoVentaMensajesV2,
   getPuntosVentaV2,
   getSensorLatest,
   getSensorTimeSeries,
@@ -60,6 +61,13 @@ router.get('/puntoVentas/all', getPuntosVentaV2);
  * @query   type=purificada|cruda|recuperada, resourceId=tiwater-system
  */
 router.get('/puntoVentas/:id/historico', getPuntoVentaHistoricoV2);
+
+/**
+ * @route   GET /api/v2.0/puntoVentas/:id/mensajes
+ * @desc    Mensajes recibidos del controlador, con rango de fechas y filtros
+ * @query   start, end, sensor, q, relay, page, limit
+ */
+router.get('/puntoVentas/:id/mensajes', getPuntoVentaMensajesV2);
 
 /**
  * @route   GET /api/v2.0/puntoVentas/:id

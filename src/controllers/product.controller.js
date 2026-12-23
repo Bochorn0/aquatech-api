@@ -36,6 +36,7 @@ import {
   parseClientIdFromBody,
   clientIdInAllowedList,
 } from '../utils/user-clients.helper.js';
+import { isOnlineByLastActive } from '../utils/onlineStatus.js';
 
 // IDs de productos tipo "Nivel"
 const productos_nivel = [
@@ -261,8 +262,6 @@ export const getAllProducts = async (req, res) => {
     const tuyaUserIds = config.TUYA_USER_IDS?.length ? config.TUYA_USER_IDS : ['az1739408936787MhA1Y'];
 
     // const realProducts = {data: [{}]}
-    const ONLINE_THRESHOLD_MS = 5000; // 5 segundos
-    const now = Date.now();
     const realProducts = await tuyaService.getAllDevicesForUserIds(tuyaUserIds);
     const tuyaNotConfigured = !realProducts.success && (realProducts.error || '').includes('not configured');
     const hasTuyaList = Array.isArray(realProducts.data) && realProducts.data.length > 0;
@@ -745,8 +744,7 @@ export const getAllProducts = async (req, res) => {
     );
     const productosLocalesAdaptados = productosLocales.map((dbProduct) => ({
       ...dbProduct,
-      online: false,
-      // Mantén el resto de campos tal como en la BD
+      online: isOnlineByLastActive(dbProduct.last_time_active, undefined, dbProduct.online),
     }));
 
     // Combina: base ya filtrada + sólo-locales (evita duplicar filas que el primer pase ya excluyó por cliente/ciudad/etc.)
@@ -1371,8 +1369,6 @@ export const getProductById = async (req, res) => {
     } catch (_) {
       id = String(req.params.id || '');
     }
-    const ONLINE_THRESHOLD_MS = 5000; // 5 segundos
-    const now = Date.now();
     devLog('Fetching product details for:', id);
 
     const accessCtx = await getProductAccessContext(req);
@@ -1386,7 +1382,7 @@ export const getProductById = async (req, res) => {
           return res.status(403).json({ message: 'No tienes acceso a este equipo' });
         }
       }
-      product.online = product.last_time_active && (now - product.last_time_active <= ONLINE_THRESHOLD_MS);
+      product.online = isOnlineByLastActive(product.last_time_active, undefined, product.online);
 
       if (skipsTuyaCloud(id, product)) {
         try {
