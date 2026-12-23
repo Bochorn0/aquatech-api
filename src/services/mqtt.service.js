@@ -694,6 +694,9 @@ class MQTTService {
           relay_1_on: data.relay_1_on,
           relay_2_on: data.relay_2_on,
           relay_3_on: data.relay_3_on,
+          relay_1_off: data.relay_1_off,
+          relay_2_off: data.relay_2_off,
+          relay_3_off: data.relay_3_off,
         };
         try {
           const saved = await ProductModel.mergeStatus(String(data.product).trim(), readings);
@@ -762,6 +765,10 @@ class MQTTService {
       relay_1_on: data['relay_1_on'] ?? null,
       relay_2_on: data['relay_2_on'] ?? null,
       relay_3_on: data['relay_3_on'] ?? null,
+      relay_1_off: data['relay_1_off'] ?? null,
+      relay_2_off: data['relay_2_off'] ?? null,
+      relay_3_off: data['relay_3_off'] ?? null,
+      relay_eventos: Array.isArray(data['relay_eventos']) ? data['relay_eventos'] : null,
       presion_out: data['presion_out'] || data['pressure_out'] || null,
       presion_co2: data['PRESION CO2'] || data['presion_co2'] || null,
       eficiencia: data['EFICIENCIA'] || data['eficiencia'] || null,

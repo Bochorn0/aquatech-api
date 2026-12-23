@@ -27,6 +27,7 @@ const TODO_EN_UNO_CODES = new Set([
   'relay_1', 'relay_2', 'relay_3',
   'relay_1_s', 'relay_2_s', 'relay_3_s',
   'relay_1_on', 'relay_2_on', 'relay_3_on',
+  'relay_1_off', 'relay_2_off', 'relay_3_off',
   'flujo_entrada', 'flujo_purificada',
   'acumulado_produccion', 'acumulado_rechazo',
 ]);
@@ -3121,6 +3122,8 @@ export const getPuntoVentaMensajesV2 = async (req, res) => {
       const original = meta.original_payload && typeof meta.original_payload === 'object'
         ? meta.original_payload
         : null;
+      const payload = original || readingsToPayload(readings);
+      if (!original && Array.isArray(meta.relay_eventos)) payload.relay_eventos = meta.relay_eventos;
       return {
         id: row.id,
         timestamp: row.timestamp,
@@ -3129,7 +3132,7 @@ export const getPuntoVentaMensajesV2 = async (req, res) => {
         resource_type: row.resourcetype,
         source: meta.source || null,
         readings,
-        payload: original || readingsToPayload(readings),
+        payload,
         has_original_payload: Boolean(original),
       };
     });
