@@ -1670,6 +1670,51 @@ export const getPuntoVentaDetalleV2 = async (req, res) => {
                   code = 'relay_3';
                   label = 'Relevador 3';
                   break;
+                case 'relay_1_s':
+                case 'Tiempo bomba (s)':
+                  code = 'relay_1_s';
+                  label = 'Tiempo bomba (s)';
+                  break;
+                case 'relay_2_s':
+                case 'Tiempo cloro (s)':
+                  code = 'relay_2_s';
+                  label = 'Tiempo cloro (s)';
+                  break;
+                case 'relay_3_s':
+                case 'Tiempo flush (s)':
+                  code = 'relay_3_s';
+                  label = 'Tiempo flush (s)';
+                  break;
+                case 'relay_1_on':
+                case 'Último encendido bomba':
+                  code = 'relay_1_on';
+                  label = 'Último encendido bomba';
+                  break;
+                case 'relay_2_on':
+                case 'Último encendido cloro':
+                  code = 'relay_2_on';
+                  label = 'Último encendido cloro';
+                  break;
+                case 'relay_3_on':
+                case 'Último encendido flush':
+                  code = 'relay_3_on';
+                  label = 'Último encendido flush';
+                  break;
+                case 'relay_1_off':
+                case 'Último apagado bomba':
+                  code = 'relay_1_off';
+                  label = 'Último apagado bomba';
+                  break;
+                case 'relay_2_off':
+                case 'Último apagado cloro':
+                  code = 'relay_2_off';
+                  label = 'Último apagado cloro';
+                  break;
+                case 'relay_3_off':
+                case 'Último apagado flush':
+                  code = 'relay_3_off';
+                  label = 'Último apagado flush';
+                  break;
                 default:
                   code = sensorName || sensorType || 'unknown';
               }
